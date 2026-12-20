@@ -1,0 +1,47 @@
+# REGRAS INQUEBRÁVEIS DO PROJETO — ZERO-SUM
+
+Este arquivo define as **restrições obrigatórias** para qualquer alteração, correção ou atualização neste repositório.
+Nenhuma IA, script ou colaborador pode violar estas regras sob nenhuma circunstância.
+
+---
+
+## 1. PROIBIÇÕES ABSOLUTAS (NUNCA FAZER)
+1. **PROIBIDO resetar estado do mundo:** Nunca implementar lógica que restaure automaticamente economia, territórios, infraestrutura, facções ou reputação para o estado inicial.
+2. **PROIBIDO criar recursos do nada:** Nenhum dinheiro, munição, combustível, energia ou suprimento pode ser gerado de forma infinita ou sem origem física/econômica rastreável no sistema.
+3. **PROIBIDO apagar histórico:** Mortes de NPCs importantes, destruição de prédios, guerras de facções e mudanças políticas devem persistir permanentemente no save/banco de dados.
+4. **PROIBIDO reescrever sistemas inteiros sem pedido explícito:** Em atualizações ou correções de bugs, altere apenas o trecho necessário. Não refatore código que já funciona.
+5. **PROIBIDO hardcode de dados globais:** Preços, leis, controle de territórios, taxas e status de infraestrutura não podem ser valores fixos no código; devem sempre vir do estado dinâmico da simulação.
+6. **PROIBIDO acoplar simulação à renderização:** A lógica macro (economia, política, crime, infraestrutura) nunca pode depender da taxa de quadros (FPS) ou de o jogador estar olhando/próximo do local.
+7. **PROIBIDO quebrar saves antigos:** Qualquer mudança na estrutura de dados persistidos deve manter compatibilidade ou incluir uma rotina de migração segura.
+
+---
+
+## 2. RESTRIÇÕES DE ESCALA E PERFORMANCE
+- **Alvo do Projeto:** Mundo continental contínuo (escala maior que GTA 6) e escopo final mínimo de **100 GB**.
+- **Carregamento em Chunks (World Streaming):** Nunca carregue o mapa inteiro na memória. Toda nova entidade espacial deve respeitar setores/chunks e níveis de detalhe (LOD).
+- **Simulação em Camadas:** Entidades distantes do jogador devem rodar em simulação estatística/abstrata leve. Loops pesados por frame (`tick`) são proibidos fora da área ativa do jogador.
+
+---
+
+## 3. REGRAS DE INTEGRIDADE DOS SISTEMAS
+Toda atualização deve preservar a conexão entre os 4 pilares do **Porto Érebo**:
+- **Economia ↔ Crime:** Crises e escassez alimentam o crime; sabotagens e roubos alteram preços e rotas comerciais.
+- **Crime ↔ Política:** Facções fortes corrompem ou pressionam leis; ações políticas afetam o poder das facções.
+- **Infraestrutura ↔ Economia/Política:** Queda de energia, água ou transporte paralisa o comércio e reduz a aprovação política.
+- **Se uma alteração quebrar qualquer uma dessas ligações, a alteração é inválida.**
+
+---
+
+## 4. PROTOCOLO OBRIGATÓRIO PARA ATUALIZAÇÕES (CHECKLIST)
+Antes de concluir qualquer alteração no código, verifique:
+1. O código existente foi lido para evitar duplicar lógica ou sobrescrever regras?
+2. A mudança mantém o mundo persistente (sem resets silenciosos)?
+3. A mudança afeta o formato de save/persistência? Se sim, a migração foi tratada?
+4. Há algum código incompleto (`TODO`, placeholder, stub) deixado sem aviso explícito?
+5. O escopo da alteração foi estritamente o solicitado, sem mexer em módulos não relacionados?
+
+---
+
+## 5. PADRÃO DE CÓDIGO E COMUNICAÇÃO
+- **Nomes no código:** Variáveis, funções, classes, arquivos e commits em **Inglês**.
+- **Documentação e explicações:** Em **Português (BR)**, direto ao ponto e sem enrolação.
