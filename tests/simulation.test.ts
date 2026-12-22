@@ -200,7 +200,7 @@ test('Crime persistente gera lei dinâmica de repressão e orçamento financia r
   assert.ok(state.politics.laws.some((law) => law.kind === 'antiCrime'));
   // O orçamento público é alocado e a infraestrutura é reparada pelo sistema de infraestrutura.
   assert.ok(state.infrastructure.facilities['water-industrial'].condition > 0.3, 'instalação danificada deve ser reparada');
-  assert.ok(state.politics.budget < 5000, 'orçamento é gasto no reparo');
+  assert.ok(state.politics.budget < 5000, 'orçamento deve ser gasto no reparo');
   engine.dispose();
 });
 
