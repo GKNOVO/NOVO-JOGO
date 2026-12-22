@@ -41,10 +41,10 @@ export class PoliticsSystem {
       this.adjustApproval(event.districtId, -0.05 * (0.5 + event.severity * 0.5), 'shortage');
     });
     bus.subscribe('infra/outage', (event) => {
-      this.adjustApproval(event.districtId, -0.04, `outage:${event.serviceType}`);
+      this.adjustApproval(event.districtId, -0.04, 'outage:' + event.serviceType);
     });
     bus.subscribe('infra/service-restored', (event) => {
-      this.adjustApproval(event.districtId, 0.015, `service-restored:${event.serviceType}`);
+      this.adjustApproval(event.districtId, 0.015, 'service-restored:' + event.serviceType);
     });
     bus.subscribe('infra/facility-destroyed', (event) => {
       this.adjustApproval(event.districtId, -0.03, 'facility-destroyed');
@@ -91,6 +91,16 @@ export class PoliticsSystem {
     });
     bus.subscribe('faction/leader-killed', (event) => {
       this.adjustApproval(event.districtId, -0.01, 'leader-killed');
+    });
+    bus.subscribe('crime/committed', (event) => {
+      // Crime do jogador entra nas mesmas estatísticas que o crime das facções.
+      if (event.kind === 'robbery') {
+        this.adjustApproval(event.districtId, -0.012, 'player-robbery');
+        this.addCrime(event.districtId, 1.2);
+      } else {
+        this.adjustApproval(event.districtId, -0.02, 'player-sabotage');
+        this.addCrime(event.districtId, 1.6);
+      }
     });
   }
 
