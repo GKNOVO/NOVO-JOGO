@@ -123,7 +123,26 @@ export function createInitialWorld(seed: number = DEFAULT_SEED): WorldState {
     worldId: WORLD_ID,
     seed,
     tick: 0,
-    player: { x: INITIAL_PLAYER_POSITION.x, y: INITIAL_PLAYER_POSITION.y },
+    player: {
+      x: INITIAL_PLAYER_POSITION.x,
+      y: INITIAL_PLAYER_POSITION.y,
+      // Recursos iniciais do jogador (condição inicial do mundo novo, nunca reaplicada a um save).
+      money: 120,
+      health: 100,
+      wanted: 0,
+      contract: null,
+      workReadyAtTick: 0,
+      robReadyAtTick: 0,
+      stats: {
+        shifts: 0,
+        robberies: 0,
+        contractsCompleted: 0,
+        bribesPaid: 0,
+        timesBusted: 0,
+        moneyEarned: 0,
+        moneySpent: 0,
+      },
+    },
     economy: {
       districts: economyDistricts,
       routes: TRADE_ROUTES.map((route) => ({
