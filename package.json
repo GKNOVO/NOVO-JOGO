@@ -1,8 +1,8 @@
 {
   "name": "zero-sum",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "ZERO-SUM — núcleo de simulação persistente de Porto Érebo",
+  "description": "ZERO-SUM — jogo e simulação persistente de Porto Érebo",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -10,7 +10,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test dist/tests/*.test.js",
-    "sim": "npm run build && node dist/src/index.js"
+    "sim": "npm run build && node dist/src/index.js",
+    "play": "npm run build && node dist/src/server/main.js"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

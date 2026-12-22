@@ -35,6 +35,7 @@ npm install
 npm run build
 npm test
 npm run sim -- --ticks 120
+npm run play   # servidor + cliente web em http://localhost:3000
 ```
 
 ## Checklist de conclusão
