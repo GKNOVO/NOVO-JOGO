@@ -21,6 +21,9 @@ export type LawKind = 'antiCrime' | 'emergencySecurity' | 'martialLaw' | 'lenien
 export type GovernmentMethod = 'initial' | 'election' | 'coup';
 export type GovernmentForm = 'council' | 'junta';
 export type DamageCause = 'wear' | 'sabotage' | 'collapse';
+export type PlayerActionKind = 'work' | 'robbery' | 'heal' | 'bribe' | 'sabotage' | 'delivery';
+export type CrimeKind = 'robbery' | 'sabotage';
+export type ContractKind = 'delivery' | 'sabotage';
 
 export interface DomainEventMap {
   'world/tick': { tick: number };
@@ -131,6 +134,23 @@ export interface DomainEventMap {
     byFactionId: FactionId;
   };
   'faction/defeated': { factionId: FactionId; byFactionId: FactionId };
+
+  'player/action': {
+    kind: PlayerActionKind;
+    districtId: DistrictId;
+    amount: number;
+  };
+  'crime/committed': {
+    kind: CrimeKind;
+    districtId: DistrictId;
+    amount: number;
+    factionId?: FactionId;
+    facilityId?: FacilityId;
+  };
+  'player/contract-accepted': { contractId: string; kind: ContractKind; issuer: string; reward: number };
+  'player/contract-completed': { contractId: string; kind: ContractKind; reward: number };
+  'player/contract-expired': { contractId: string };
+  'player/busted': { districtId: DistrictId; fine: number };
 }
 
 export type DomainEventType = keyof DomainEventMap;

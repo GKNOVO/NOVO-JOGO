@@ -16,7 +16,7 @@ import {
   SERVICE_TYPES,
 } from '../config/portoErebo.js';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface MarketState {
   stock: number;
@@ -114,7 +114,7 @@ export interface FactionSystemState {
   districtSecurity: Record<DistrictId, number>;
 }
 
-export type WorldLogCategory = 'economy' | 'politics' | 'factions' | 'infrastructure' | 'world';
+export type WorldLogCategory = 'economy' | 'politics' | 'factions' | 'infrastructure' | 'player' | 'world';
 
 export interface WorldLogEntry {
   id: string;
@@ -125,9 +125,42 @@ export interface WorldLogEntry {
   data?: Record<string, string | number | boolean>;
 }
 
+export interface PlayerContract {
+  id: string;
+  kind: 'delivery' | 'sabotage';
+  /** Quem paga o contrato: prefeitura (city) ou o id de uma facção. */
+  issuer: 'city' | FactionId;
+  /** Distrito de destino (entrega) ou do alvo (sabotagem). */
+  districtId: DistrictId;
+  facilityId: FacilityId | null;
+  reward: number;
+  acceptedAtTick: number;
+  expiresAtTick: number;
+}
+
+export interface PlayerStats {
+  shifts: number;
+  robberies: number;
+  contractsCompleted: number;
+  bribesPaid: number;
+  timesBusted: number;
+  moneyEarned: number;
+  moneySpent: number;
+}
+
 export interface PlayerState {
   x: number;
   y: number;
+  /** Dinheiro em espécie. Todo ganho tem origem rastreável (verba pública ou caixa de facção). */
+  money: number;
+  /** Saúde de 0 a 100. */
+  health: number;
+  /** Nível de procurado de 0 a 5. */
+  wanted: number;
+  contract: PlayerContract | null;
+  workReadyAtTick: number;
+  robReadyAtTick: number;
+  stats: PlayerStats;
 }
 
 /** Estado completo e persistente do mundo. Nada aqui pode ser reiniciado silenciosamente. */
@@ -204,6 +237,51 @@ export function collectWorldStateProblems(input: unknown): string[] {
     const worldHeight = CHUNK_GRID.gridHeight * CHUNK_GRID.chunkSize;
     if (player.x < 0 || player.y < 0 || player.x > worldWidth || player.y > worldHeight) {
       problems.push('player fora dos limites do mundo');
+    }
+    if (!isFiniteNumber(player.money) || player.money < 0) problems.push('player.money inválido');
+    if (!isFiniteNumber(player.health) || player.health < 0 || player.health > 100) {
+      problems.push('player.health fora do intervalo');
+    }
+    if (!isFiniteNumber(player.wanted) || player.wanted < 0 || player.wanted > 5) {
+      problems.push('player.wanted fora do intervalo');
+    }
+    if (!Number.isInteger(player.workReadyAtTick) || (player.workReadyAtTick as number) < 0) {
+      problems.push('player.workReadyAtTick inválido');
+    }
+    if (!Number.isInteger(player.robReadyAtTick) || (player.robReadyAtTick as number) < 0) {
+      problems.push('player.robReadyAtTick inválido');
+    }
+    const stats = player.stats;
+    if (!isRecord(stats)) {
+      problems.push('player.stats ausente');
+    } else {
+      for (const key of [
+        'shifts',
+        'robberies',
+        'contractsCompleted',
+        'bribesPaid',
+        'timesBusted',
+        'moneyEarned',
+        'moneySpent',
+      ]) {
+        const value = stats[key];
+        if (!isFiniteNumber(value) || value < 0) problems.push(`player.stats.${key} inválido`);
+      }
+    }
+    const contract = player.contract;
+    if (contract !== null) {
+      if (
+        !isRecord(contract) ||
+        typeof contract.id !== 'string' ||
+        (contract.kind !== 'delivery' && contract.kind !== 'sabotage') ||
+        typeof contract.issuer !== 'string' ||
+        typeof contract.districtId !== 'string' ||
+        !(contract.facilityId === null || typeof contract.facilityId === 'string') ||
+        !isFiniteNumber(contract.reward) || contract.reward <= 0 ||
+        !Number.isInteger(contract.expiresAtTick)
+      ) {
+        problems.push('player.contract inválido');
+      }
     }
   }
 
