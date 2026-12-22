@@ -1,6 +1,6 @@
 # Arquitetura do ZERO-SUM
 
-Documento de referência do núcleo headless de Porto Érebo (v0.1.0).
+Documento de referência do ZERO-SUM — simulação persistente de Porto Érebo e camada de jogo web (v0.2.0).
 
 ## 1. Princípios
 
@@ -21,6 +21,7 @@ SimulationEngine.tick(n)
     EconomySystem.tick()          produção, comércio, consumo, impostos, preços, escassez, inflação
     PoliticsSystem.tick()         aprovação (drift + infraestrutura), corrupção, leis, impostos, orçamento, governo
     FactionSystem.tick()          segurança (leis), ações por distrito/camada, diplomacia, guerra
+    PlayerSystem.tick()           procurado (decaimento), saúde (regeneração), contratos (expiração), pressão policial
     autosave a cada N ticks (opcional)
 ```
 
@@ -47,6 +48,11 @@ Eventos publicados dentro de um tick são entregues imediatamente (barramento s�
 | `politics/law-enacted` | Facções | Repressão reduz caixa/influência/agressividade; `lenient` faz o oposto. |
 | `politics/budget-allocated` (`infrastructure`) | Infraestrutura | Repara instalações não destruídas do distrito (prioriza as piores). |
 | `player/moved` | `ChunkManager` | Recalcula chunks ativos e camadas; emite `chunk/*`. |
+| `crime/committed` (`robbery`) | Economia | Saque do jogador reduz estoque de alimentos e bens do distrito. |
+| `crime/committed` (`robbery`/`sabotage`) | Política | Queda de aprovação e aumento de `recentCrime` (o crime do jogador conta igual ao das facções). |
+| `faction/action` (`sabotage` publicado pelo jogador) | Infraestrutura | Dano real na instalação, podendo gerar apagão e destruição permanente. |
+| `player/action` | — (observabilidade) | Registra trabalho, assalto, atendimento, suborno, sabotagem e entrega para HUD e testes. |
+| `player/busted`, `player/contract-*` | — (observabilidade) | Resultado da pressão policial e ciclo de vida dos contratos. |
 
 Leitura direta de estado complementa os eventos onde há dependência contínua: a economia lê os níveis de serviço (`world.infrastructure.districts[d].services`) como multiplicadores de produção e de rotas; as facções leem `world.politics.laws`, `world.economy` e `world.infrastructure` para escolher estratégias.
 
@@ -78,7 +84,8 @@ O log do mundo registra eventos-chave: início de escassez, apagões, destruiç�
 - **Escrita atômica:** `FileSaveStorage` grava em temporário, faz `fsync` e renomeia sobre o destino. O save anterior é copiado para `<slot>.save.prev.json` antes de cada gravação.
 - **Carregamento:** valida JSON, formato, checksum e versão; aplica migrações em sequência; revalida invariantes; confere que o save atual não regrediu em relação ao backup. Qualquer falha lança erro — nunca há fallback silencioso para mundo novo. `load()` retorna `null` somente se o arquivo não existir.
 - **Trava anti-regressão** (`assertNoRegression`): recusa tick menor, `worldLog` menor ou com qualquer entrada alterada, outro `worldId`, instalação destruída "reviva", facção derrotada restaurada ou líder morto vivo de novo.
-- **Invariantes** (`collectWorldStateProblems` / `assertValidWorldState`): todos os distritos e mercados presentes, estoques em `[0, capacidade]`, preços finitos e positivos, condições em `[0,1]`, coerência de `destroyed`, aprovação/corrupção/territórios/segurança em `[0,1]`, histórico com ids únicos e ticks não decrescentes, jogador dentro da grade.
+- **Invariantes** (`collectWorldStateProblems` / `assertValidWorldState`): todos os distritos e mercados presentes, estoques em `[0, capacidade]`, preços finitos e positivos, condições em `[0,1]`, coerência de `destroyed`, aprovação/corrupção/territórios/segurança em `[0,1]`, histórico com ids únicos e ticks não decrescentes, jogador dentro da grade, `player.money >= 0`, `health` em `[0,100]`, `wanted` em `[0,5]`, cooldowns inteiros, estatísticas não negativas e contrato bem formado (ou `null`).
+- **Schema v2 (jogador):** `PlayerState` ganhou `money` (inicial 120), `health` (100), `wanted` (0), `contract` (`null`), `workReadyAtTick`, `robReadyAtTick` e `stats`. A migração `v1 → v2` (`src/world/migrations.ts`) só adiciona esses campos com padrões e preserva todo o restante — saves v1 antigos carregam sem perda.
 - **Novo schema:** incremente `SCHEMA_VERSION`, adicione uma migração contígua `vN → vN+1` em `src/world/migrations.ts`, atualize invariantes e adicione teste com save legado. Migrações não podem descartar histórico nem reiniciar estado.
 
 ## 6. Streaming espacial
@@ -88,17 +95,34 @@ O log do mundo registra eventos-chave: início de escassez, apagões, destruiç�
 - `ChunkStreamer` (opcional) permite plugar carregamento/descarregamento assíncrono de arte e entidades; `waitForIdle()` aguarda pendências.
 - `getLayerForDistrict` retorna a melhor camada entre os chunks carregados do distrito (`full` > `statistical` > `dormant`).
 
+## 6.1 Camada de jogo (servidor + cliente web)
+
+A apresentação é separada da simulação:
+
+- **`src/config/cityLayout.ts`** (puro, determinístico): deriva da seed e de `DISTRICTS`/`CHUNK_GRID` os quarteirões (16×16 de 64 unidades), prédios, parques, mar costeiro, os 24 pontos de interesse (3 distritos × [Agência de Empregos, Mercado, Hospital, QG] + 4 instalações cada) e funções de colisão (`isBlocked`, `nearestFreePoint`, `districtAt`). É usado pelo servidor (colisão/interação) e pelo cliente (render). Nada disso é estado da simulação.
+- **`src/systems/PlayerSystem.ts`**: ações do jogador com origem rastreável de dinheiro — turno pago pela verba pública (`WORK_WAGE`), frete pago pela prefeitura (`DELIVERY_REWARD`), assalto cujo saque é comprado pela facção dominante (sai do caixa dela), suborno (metade vai para a facção local, aumenta corrupção), atendimento hospitalar (vai para o orçamento público), sabotagem contratada por facção (paga pelo caixa da facção e emite o mesmo `faction/action` de sabotagem). Também cuida de procurado, saúde, cooldowns, contratos com prazo e multa policial (paga aos cofres públicos).
+- **`src/server/main.ts`** (`npm run play`): processo Node que carrega/cria o save com `SaveManager`, roda o loop de jogo (movimento do jogador a 20 Hz, com colisão; simulação em ticks fixos de 5 Hz, independente do cliente), serve `public/` e `dist/`, envia snapshots por SSE (`/api/stream`, 10 Hz), recebe comandos por `POST /api/command` (`move`, `stop`, `action`) e salva ao encerrar (e a cada 40 ticks). Não existe comando de reset.
+- **`public/`** (HTML + CSS + `game.js`): cliente canvas 2D top-down. Importa apenas funções puras de `dist/src/config/cityLayout.js`; todo o estado vem dos snapshots. Renderiza prédios em perspectiva oblíqua, janelas acesas, neons, dia/noite (600 ticks), apagões que apagam as luzes do distrito sem energia, poças de chuva, trânsito ambiente, minimapa, HUD de dinheiro/saúde/procurado e o painel "Cidade ao Vivo" com os 4 pilares. As ações (E/Q ou botões) e o movimento (WASD/setas ou clique) só enviam comandos ao servidor.
+- **Regra de ouro:** o cliente nunca calcula economia, crime ou política; e a simulação nunca lê FPS, câmera ou input. O servidor pode rodar de cabeça para baixo que o mundo continua o mesmo.
+
 ## 7. Como estender
 
 - **Novo distrito:** adicione um `DistrictBlueprint` em `DISTRICTS` (com chunk dentro da grade), receitas em `PRODUCTION_RECIPES`, consumo em `CONSUMPTION`, rotas em `TRADE_ROUTES` e aprovação inicial em `INITIAL_POLITICS`. Os validadores e o loop do engine usam a lista de distritos automaticamente.
 - **Novo evento:** declare o payload em `DomainEventMap` (`src/core/events.ts`), publique no sistema emissor e assine no sistema reagente. Documente a seta na tabela da seção 3.
 - **Novo tipo de instalação/serviço:** adicione o tipo em `ServiceType`, o rótulo em `SERVICE_LABELS` e o blueprint no distrito.
 - **Novo armazenamento (SQLite/Postgres):** implemente `SaveStorage` (`read`/`write` por nome) e injete no `SaveManager`; o envelope, o checksum e as travas permanecem iguais.
+- **Novo ponto de interesse ou ação do jogador:** registre o POI em `createCityLayout` (bloco reservado + `pois`) e trate o tipo em `PlayerSystem.describePoi` (lista de ações) e `PlayerSystem.perform` (regra). Se a ação mexe no mundo, publique um evento de domínio já existente (`faction/action`, `crime/committed`, `player/action`…) em vez de alterar sistemas diretamente. No cliente, `POI_COLORS`/`FACILITY_LABELS` e `drawPoiIcon` cuidam do visual.
+- **Nova tela/HUD:** adicione no `public/index.html` + `style.css` e atualize no `updateHud`/`updatePanel` a partir do snapshot. Não coloque regra de jogo no cliente.
 
-## 8. Próximos passos (fatias verticais)
+## 8. Limitações atuais e próximos passos
 
-1. Renderizador/engine gráfica consumindo `WorldState` + `EventBus` (sem lógica macro dentro da renderização).
-2. `ChunkStreamer` concreto para assets e entidades `FULL` por chunk.
-3. Agente do jogador (necessidades, inventário, trabalho, crimes) usando os mesmos eventos e regras.
-4. Conteúdo do Centro: quarteirões, NPCs-chave com história persistente, empregos, comércio.
-5. Backend de banco de dados atrás de `SaveStorage` e ferramentas de balanceamento/telemetria headless.
+**O que esta fatia é:** um jogo 2D top-down jogável no navegador, com mundo persistente e os 4 pilares interligados. **O que ela não é:** um AAA 3D (modelos, texturas, dublagem, física, animação, áudio, missões roteirizadas). Isso exige engine gráfica, equipe, orçamento e anos de produção; o núcleo aqui foi feito para alimentar essa produção, não para substituí-la.
+
+Próximos passos realistas, em ordem:
+
+1. **Mais gameplay no cliente atual:** inventário, lojas de recursos, veículos, NPCs com rotina, tiroteios, mais tipos de contrato e uma linha de missões roteirizada no Centro.
+2. **NPCs-chave persistentes:** líderes e políticos com histórico próprio no `WorldState` (hoje só o histórico global e os líderes das facções existem).
+3. **`ChunkStreamer` concreto:** carregar assets e entidades detalhadas apenas nos chunks `full`, mantendo os demais em dados agregados.
+4. **Engine 3D (Godot ou Unreal):** consumir o mesmo `WorldState`/servidor por uma API (o formato de snapshot já serve de base) e usar o layout determinístico como andaime do mapa; a simulação continua headless em Node.
+5. **Banco de dados atrás de `SaveStorage` (SQLite/Postgres) e múltiplos servidores** para mundos grandes e muitos jogadores.
+6. **Streaming de assets e build de distribuição** para chegar ao escopo de conteúdo de 100 GB sem colocar assets no repositório.
