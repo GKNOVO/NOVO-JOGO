@@ -41,10 +41,10 @@ export class PoliticsSystem {
       this.adjustApproval(event.districtId, -0.05 * (0.5 + event.severity * 0.5), 'shortage');
     });
     bus.subscribe('infra/outage', (event) => {
-      this.adjustApproval(event.districtId, -0.04, 'outage:' + event.serviceType);
+      this.adjustApproval(event.districtId, -0.04, `outage:${event.serviceType}`);
     });
     bus.subscribe('infra/service-restored', (event) => {
-      this.adjustApproval(event.districtId, 0.015, 'service-restored:' + event.serviceType);
+      this.adjustApproval(event.districtId, 0.015, `service-restored:${event.serviceType}`);
     });
     bus.subscribe('infra/facility-destroyed', (event) => {
       this.adjustApproval(event.districtId, -0.03, 'facility-destroyed');
