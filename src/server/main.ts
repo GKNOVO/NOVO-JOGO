@@ -439,7 +439,7 @@ async function main(): Promise<void> {
       await engine.save();
       console.log(`Save gravado em ${saveManager.saveName} (tick ${state.tick}).`);
     } catch (error) {
-      console.error('Erro ao salvar na saída:', error);
+      console.error('Falha ao salvar na saída:', error);
     }
     engine.dispose();
     server.close(() => process.exit(0));

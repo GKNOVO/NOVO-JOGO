@@ -100,7 +100,6 @@ src/
   server/
     main.ts                 servidor de jogo: SSE, comandos HTTP, estáticos, save e loop
   index.ts                  CLI de demonstração headless
-saves/                      save do mundo (fora do git)
 tests/                      testes com node:test (32)
 ```
 
