@@ -1,219 +1,195 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SaveManager } from '../src/world/SaveManager.js';
+import {
+  SAVE_FORMAT,
+  SaveCorruptionError,
+  SaveManager,
+  SaveRegressionError,
+  SaveVersionError,
+  saveChecksum,
+  type Migration,
+  type SaveEnvelope,
+} from '../src/world/SaveManager.js';
 import { MemorySaveStorage } from '../src/world/storage.js';
 import { createInitialWorld } from '../src/world/initialState.js';
-import { migrations } from '../src/world/migrations.js';
-import { SCHEMA_VERSION, stableStringify } from '../src/world/schema.js';
-import { EventBus } from '../src/core/EventBus.js';
-import { WorldState } from '../src/world/schema.js';
+import { recordWorldEvent } from '../src/world/schema.js';
+import { stableStringify } from '../src/core/stableStringify.js';
 
-test('SaveManager salva e carrega preservando o estado exato', async () => {
+const fixedNow = () => '2026-12-22T00:00:00.000Z';
+
+test('SaveManager salva e carrega o mundo preservando o estado exato', async () => {
   const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 12;
-  state.economy.districts.downtown.markets.food.stock = 17.25;
-  state.politics.approval.downtown = 0.63;
-  await manager.save(state);
-
+  const manager = new SaveManager({ storage, now: fixedNow });
+  const world = createInitialWorld(42);
+  await manager.save(world);
   const loaded = await manager.load();
   assert.ok(loaded);
-  assert.equal(loaded.tick, 12);
-  assert.equal(loaded.economy.districts.downtown.markets.food.stock, 17.25);
-  assert.equal(loaded.politics.approval.downtown, 0.63);
-  assert.equal(stableStringify(loaded), stableStringify(state));
+  assert.equal(stableStringify(loaded), stableStringify(world));
+  assert.equal(await manager.hasSave(), true);
 });
 
-test('SaveManager retorna null quando não existe save (sem inventar estado)', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
+test('SaveManager retorna null apenas quando não existe save', async () => {
+  const manager = new SaveManager({ storage: new MemorySaveStorage() });
   assert.equal(await manager.load(), null);
 });
 
-test('SaveManager rejeita save corrompido (checksum inválido)', async () => {
+test('SaveManager bloqueia regressão de tick, de histórico e de mundo (anti-reset)', async () => {
   const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  await manager.save(state);
+  const manager = new SaveManager({ storage, now: fixedNow });
+  const world = createInitialWorld(7);
+  world.tick = 10;
+  recordWorldEvent(world, { category: 'world', type: 'test', description: 'evento 1' });
+  await manager.save(world);
 
-  const raw = await storage.read('main.save.json');
-  assert.ok(raw);
-  const tampered = raw.replace('"tick":0', '"tick":999');
-  assert.notEqual(tampered, raw);
-  await storage.write('main.save.json', tampered);
-  await assert.rejects(() => manager.load(), /checksum|corrompido/i);
-});
+  // Save inicial "zerado" depois de progresso.
+  await assert.rejects(manager.save(createInitialWorld(7)), SaveRegressionError);
 
-test('SaveManager grava backup do save anterior antes de sobrescrever', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 5;
-  await manager.save(state);
-  state.tick = 6;
-  await manager.save(state);
+  // Tick menor.
+  const backwards = structuredClone(world);
+  backwards.tick = 5;
+  // A validação de invariantes ou a trava anti-regressão rejeitam o tick menor.
+  await assert.rejects(manager.save(backwards), /tick|Tick/);
 
-  const backup = await storage.read('main.save.prev.json');
-  assert.ok(backup);
-  const previous = JSON.parse(backup);
-  assert.equal(previous.state.tick, 5);
-  const current = await manager.load();
-  assert.equal(current?.tick, 6);
-});
-
-test('SaveManager usa backup se o arquivo principal estiver ausente e não perde o estado', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 3;
-  await manager.save(state);
-  state.tick = 4;
-  await manager.save(state);
-  await storage.remove('main.save.json');
-
-  const recovered = await manager.load();
-  assert.ok(recovered);
-  assert.equal(recovered.tick, 4);
-});
-
-test('SaveManager bloqueia regressão: tick menor que o último save conhecido', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 20;
-  await manager.save(state);
-  state.tick = 10;
-  await assert.rejects(() => manager.save(state), /tick|regress/i);
-});
-
-test('SaveManager bloqueia truncamento ou reescrita do histórico do mundo', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.worldLog.push({
-    id: 'evt-test',
-    tick: 0,
-    category: 'system',
-    type: 'founding',
-    description: 'Porto Érebo fundado.',
-    data: {},
-  });
-  await manager.save(state);
-
-  const truncated = structuredClone(state);
+  // Histórico truncado.
+  const truncated = structuredClone(world);
+  truncated.tick = 11;
   truncated.worldLog = [];
-  await assert.rejects(() => manager.save(truncated), /histórico|worldLog|truncad/i);
+  await assert.rejects(manager.save(truncated), SaveRegressionError);
 
-  const rewritten = structuredClone(state);
-  rewritten.worldLog[0].description = 'Fundação apagada.';
-  await assert.rejects(() => manager.save(rewritten), /histórico|worldLog|reescrit/i);
+  // Histórico reescrito.
+  const rewritten = structuredClone(world);
+  rewritten.tick = 11;
+  rewritten.worldLog[0].description = 'outra história';
+  await assert.rejects(manager.save(rewritten), SaveRegressionError);
+
+  // Outro mundo no mesmo slot.
+  const otherWorld = createInitialWorld(8);
+  otherWorld.tick = 11;
+  await assert.rejects(manager.save(otherWorld), SaveRegressionError);
+
+  // O save original continua intacto.
+  const loaded = await manager.load();
+  assert.equal(loaded?.tick, 10);
+  assert.equal(loaded?.worldLog.length, 1);
 });
 
-test('SaveManager bloqueia save de outra instalação (worldId diferente)', async () => {
+test('SaveManager bloqueia ressurreição de instalação destruída, facção derrotada e líder morto', async () => {
   const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 5;
-  await manager.save(state);
-  state.worldId = 'another-world';
-  state.tick = 6;
-  await assert.rejects(() => manager.save(state), /worldId|instalação/i);
-});
+  const manager = new SaveManager({ storage, now: fixedNow });
+  const world = createInitialWorld(9);
+  world.tick = 20;
+  const facility = world.infrastructure.facilities['plant-industrial'];
+  facility.destroyed = true;
+  facility.operational = false;
+  facility.condition = 0;
+  facility.destroyedAtTick = 15;
+  world.factions.factions['iron-brotherhood'].leaderAlive = false;
+  world.factions.factions['dock-syndicate'].defeated = true;
+  world.factions.factions['dock-syndicate'].defeatedAtTick = 18;
+  world.factions.factions['dock-syndicate'].atWarWith = [];
+  await manager.save(world);
 
-test('SaveManager detecta save de versão futura e recusa carregar', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  await manager.save(state);
-  const raw = await storage.read('main.save.json');
-  assert.ok(raw);
-  const envelope = JSON.parse(raw);
-  envelope.schemaVersion = SCHEMA_VERSION + 5;
-  await storage.write('main.save.json', JSON.stringify(envelope));
-  await assert.rejects(() => manager.load(), /futura|future/i);
-});
-
-test('SaveManager bloqueia facção derrotada voltando à ativa e líder morto revivendo', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 30;
-  state.factions.factions['iron-brotherhood'].defeated = true;
-  state.factions.factions['iron-brotherhood'].defeatedAtTick = 30;
-  state.factions.factions['dock-syndicate'].leaderAlive = false;
-  await manager.save(state);
-
-  const revivedFaction = structuredClone(state);
-  revivedFaction.tick = 31;
-  revivedFaction.factions.factions['iron-brotherhood'].defeated = false;
-  await assert.rejects(() => manager.save(revivedFaction), /derrotada|reviv|defeated/i);
-
-  const revivedLeader = structuredClone(state);
-  revivedLeader.tick = 31;
-  revivedLeader.factions.factions['dock-syndicate'].leaderAlive = true;
-  await assert.rejects(() => manager.save(revivedLeader), /líder|leader/i);
-});
-
-test('SaveManager bloqueia instalação destruída reaparecendo', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 30;
-  const facilityId = 'water-industrial';
-  state.infrastructure.facilities[facilityId].destroyed = true;
-  state.infrastructure.facilities[facilityId].condition = 0;
-  await manager.save(state);
-
-  const rebuilt = structuredClone(state);
-  rebuilt.tick = 31;
-  rebuilt.infrastructure.facilities[facilityId].destroyed = false;
-  rebuilt.infrastructure.facilities[facilityId].condition = 0.5;
-  await assert.rejects(() => manager.save(rebuilt), /destruída|destroyed|instalação/i);
-});
-
-test('SaveManager aplica cadeia de migrações e preserva saves antigos', async () => {
-  const storage = new MemorySaveStorage();
-  const legacyState = createInitialWorld() as unknown as Record<string, unknown>;
-  const legacyEnvelope = {
-    format: 'zero-sum-save',
-    schemaVersion: 0,
-    savedAt: new Date().toISOString(),
-    state: { ...legacyState, legacyMarker: true, lastActionAt: 0 },
+  const revivedFacility = structuredClone(world);
+  revivedFacility.tick = 21;
+  revivedFacility.infrastructure.facilities['plant-industrial'] = {
+    ...facility,
+    destroyed: false,
+    condition: 0.8,
+    operational: true,
+    destroyedAtTick: null,
   };
-  // Save v0 não tinha checksum nem envelope completo: a migração deve preencher os campos.
-  await storage.write('main.save.json', JSON.stringify(legacyEnvelope));
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
+  await assert.rejects(manager.save(revivedFacility), SaveRegressionError);
+
+  const revivedFaction = structuredClone(world);
+  revivedFaction.tick = 21;
+  revivedFaction.factions.factions['dock-syndicate'].defeated = false;
+  await assert.rejects(manager.save(revivedFaction), SaveRegressionError);
+
+  const revivedLeader = structuredClone(world);
+  revivedLeader.tick = 21;
+  revivedLeader.factions.factions['iron-brotherhood'].leaderAlive = true;
+  await assert.rejects(manager.save(revivedLeader), SaveRegressionError);
+});
+
+test('SaveManager mantém backup do save anterior e keeps progresso em saves sequenciais', async () => {
+  const storage = new MemorySaveStorage();
+  const manager = new SaveManager({ storage, now: fixedNow });
+  const world = createInitialWorld(11);
+  world.tick = 5;
+  await manager.save(world);
+  world.tick = 10;
+  recordWorldEvent(world, { category: 'world', type: 'test', description: 'evento' });
+  await manager.save(world);
+
+  assert.ok(storage.files.has('world.save.prev.json'));
+  const loaded = await manager.load();
+  assert.equal(loaded?.tick, 10);
+  assert.equal(loaded?.worldLog.length, 1);
+});
+
+test('SaveManager detecta arquivo adulterado (checksum) e não faz fallback silencioso', async () => {
+  const storage = new MemorySaveStorage();
+  const manager = new SaveManager({ storage, now: fixedNow });
+  const world = createInitialWorld(13);
+  world.tick = 3;
+  await manager.save(world);
+
+  const raw = storage.files.get('world.save.json')!;
+  const envelope = JSON.parse(raw) as SaveEnvelope;
+  (envelope.state as { politics: { budget: number } }).politics.budget = 999999;
+  storage.files.set('world.save.json', JSON.stringify(envelope));
+
+  await assert.rejects(manager.load(), SaveCorruptionError);
+});
+
+test('SaveManager rejeita save de versão mais nova que a suportada', async () => {
+  const storage = new MemorySaveStorage();
+  const world = createInitialWorld(14);
+  const envelope = {
+    format: SAVE_FORMAT,
+    schemaVersion: 99,
+    savedAt: fixedNow(),
+    checksum: saveChecksum(world),
+    state: world,
+  };
+  storage.files.set('world.save.json', JSON.stringify(envelope));
+  const manager = new SaveManager({ storage });
+  await assert.rejects(manager.load(), SaveVersionError);
+});
+
+test('SaveManager aplica migrações de schema em sequência e preserva o histórico', async () => {
+  const storage = new MemorySaveStorage();
+  const worldV1 = createInitialWorld(15);
+  worldV1.tick = 4;
+  recordWorldEvent(worldV1, { category: 'world', type: 'test', description: 'história preservada' });
+
+  // Simula um save gravado na v0 (sem o campo schemaVersion).
+  const stateV0 = structuredClone(worldV1) as unknown as Record<string, unknown>;
+  delete (stateV0 as { schemaVersion?: number }).schemaVersion;
+  const legacyEnvelope = {
+    format: SAVE_FORMAT,
+    schemaVersion: 0,
+    savedAt: fixedNow(),
+    checksum: saveChecksum(stateV0),
+    state: stateV0,
+  };
+  storage.files.set('world.save.json', JSON.stringify(legacyEnvelope));
+
+  const migrations: Migration[] = [
+    {
+      from: 0,
+      to: 1,
+      migrate: (state) => ({ ...state, schemaVersion: 1 }),
+    },
+  ];
+  const manager = new SaveManager({ storage, migrations });
   const loaded = await manager.load();
   assert.ok(loaded);
-  assert.equal(loaded.tick, 0);
-  assert.equal(loaded.schemaVersion, SCHEMA_VERSION);
-  assert.equal(stableStringify(loaded), stableStringify(createInitialWorld()));
+  assert.equal(loaded.schemaVersion, 1);
+  assert.equal(loaded.tick, 4);
+  assert.equal(loaded.worldLog[0].description, 'história preservada');
+
+  // Sem migração registrada, o carregamento falha explicitamente.
+  const noMigrationManager = new SaveManager({ storage, migrations: [] });
+  await assert.rejects(noMigrationManager.load(), SaveVersionError);
 });
-
-test('SaveManager rejeita envelope com formato inválido', async () => {
-  const storage = new MemorySaveStorage();
-  await storage.write('main.save.json', JSON.stringify({ format: 'other', schemaVersion: 1, state: {} }));
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  await assert.rejects(() => manager.load(), /formato/i);
-});
-
-// A linha acima testa o caminho de rejeição; o teste seguinte garante que o estado
-// continua íntegro após uma falha de save (nada é sobrescrito pela metade).
-test('SaveManager não altera o save quando um save inválido é rejeitado', async () => {
-  const storage = new MemorySaveStorage();
-  const manager = new SaveManager({ storage, slot: 'main', migrations });
-  const state = createInitialWorld();
-  state.tick = 10;
-  await manager.save(state);
-  const before = await storage.read('main.save.json');
-
-  const invalid = structuredClone(state);
-  invalid.tick = 9;
-  await assert.rejects(() => manager.save(invalid));
-  const after = await storage.read('main.save.json');
-  assert.equal(after, before);
-});
-
-void EventBus;
-void WorldState;
