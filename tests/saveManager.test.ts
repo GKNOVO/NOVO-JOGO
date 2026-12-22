@@ -14,6 +14,8 @@ import { MemorySaveStorage } from '../src/world/storage.js';
 import { createInitialWorld } from '../src/world/initialState.js';
 import { recordWorldEvent } from '../src/world/schema.js';
 import { stableStringify } from '../src/core/stableStringify.js';
+import { migrations as realMigrations } from '../src/world/migrations.js';
+import { SCHEMA_VERSION } from '../src/world/schema.js';
 
 const fixedNow = () => '2026-12-22T00:00:00.000Z';
 
@@ -175,18 +177,37 @@ test('SaveManager aplica migrações de schema em sequência e preserva o histó
   };
   storage.files.set('world.save.json', JSON.stringify(legacyEnvelope));
 
+  // O estado v0 também não tem o estado do jogador (introduzido na v2): as migrações reais completam a cadeia.
+  const stateWithoutPlayer = { ...stateV0 };
+  delete (stateWithoutPlayer as { player?: unknown }).player;
+  const legacyV0 = {
+    format: SAVE_FORMAT,
+    schemaVersion: 0,
+    savedAt: fixedNow(),
+    checksum: saveChecksum(stateWithoutPlayer),
+    state: stateWithoutPlayer,
+  };
+  storage.files.set('world.save.json', JSON.stringify(legacyV0));
+
   const migrations: Migration[] = [
     {
       from: 0,
       to: 1,
-      migrate: (state) => ({ ...state, schemaVersion: 1 }),
+      // A v0 não tinha estado do jogador; a v1 tinha apenas posição (a v1 -> v2 real adiciona o resto).
+      migrate: (state) => ({ ...state, schemaVersion: 1, player: { x: 448, y: 448 } }),
     },
+    ...realMigrations,
   ];
   const manager = new SaveManager({ storage, migrations });
   const loaded = await manager.load();
   assert.ok(loaded);
-  assert.equal(loaded.schemaVersion, 1);
+  assert.equal(loaded.schemaVersion, SCHEMA_VERSION);
   assert.equal(loaded.tick, 4);
+  assert.equal(loaded.player.money, 120);
+  assert.equal(loaded.player.health, 100);
+  assert.equal(loaded.player.wanted, 0);
+  assert.equal(loaded.player.contract, null);
+  assert.equal(loaded.player.stats.shifts, 0);
   assert.equal(loaded.worldLog[0].description, 'história preservada');
 
   // Sem migração registrada, o carregamento falha explicitamente.
