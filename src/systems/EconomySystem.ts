@@ -30,6 +30,10 @@ export class EconomySystem {
     bus.subscribe('faction/action', (event) => {
       if (event.kind === 'robbery') this.applyRobbery(event.districtId, event.intensity);
     });
+    bus.subscribe('crime/committed', (event) => {
+      // Crime do jogador também tira mercadoria de circulação: o saque sai do estoque do mercado.
+      if (event.kind === 'robbery') this.applyRobbery(event.districtId, 0.4);
+    });
     bus.subscribe('faction/war-declared', () => this.setWarDisruption(true));
     bus.subscribe('faction/war-ended', () => this.setWarDisruption(false));
   }

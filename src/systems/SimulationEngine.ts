@@ -6,9 +6,11 @@ import { CHUNK_GRID, DISTRICTS } from '../config/portoErebo.js';
 import { ChunkManager, type ChunkStreamer } from '../world/ChunkManager.js';
 import type { SaveManager } from '../world/SaveManager.js';
 import type { WorldState } from '../world/schema.js';
+import { createCityLayout, type CityLayout } from '../config/cityLayout.js';
 import { EconomySystem } from './EconomySystem.js';
 import { FactionSystem } from './FactionSystem.js';
 import { InfrastructureSystem } from './InfrastructureSystem.js';
+import { PlayerSystem } from './PlayerSystem.js';
 import { PoliticsSystem } from './PoliticsSystem.js';
 
 export interface SimulationEngineOptions {
@@ -18,6 +20,8 @@ export interface SimulationEngineOptions {
   autosaveEveryTicks?: number;
   chunkStreamer?: ChunkStreamer;
   busOptions?: EventBusOptions;
+  /** Layout urbano estático (opcional; derivado da config quando omitido). */
+  layout?: CityLayout;
 }
 
 export class SimulationEngine {
@@ -28,6 +32,8 @@ export class SimulationEngine {
   readonly economy: EconomySystem;
   readonly politics: PoliticsSystem;
   readonly factions: FactionSystem;
+  readonly player: PlayerSystem;
+  readonly layout: CityLayout;
 
   private readonly saveManager?: SaveManager;
   private readonly autosaveEveryTicks: number;
@@ -48,6 +54,8 @@ export class SimulationEngine {
     this.factions = new FactionSystem(this.state, this.bus, (districtId) =>
       this.chunks.getLayerForDistrict(districtId),
     );
+    this.layout = options.layout ?? createCityLayout();
+    this.player = new PlayerSystem(this.state, this.bus, this.layout);
     // Carrega os chunks ao redor da posição persistida do jogador.
     this.chunks.updateViewer(this.state.player.x, this.state.player.y);
   }
@@ -62,6 +70,7 @@ export class SimulationEngine {
       this.economy.tick(tick);
       this.politics.tick(tick);
       this.factions.tick(tick);
+      this.player.tick(tick);
       if (this.saveManager && this.autosaveEveryTicks > 0 && tick % this.autosaveEveryTicks === 0) {
         await this.saveManager.save(this.state);
       }
