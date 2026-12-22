@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>ZERO-SUM — Porto Érebo</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <canvas id="game" aria-label="Mapa de Porto Érebo"></canvas>
+  <div id="vignette"></div>
+
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <div class="brand">
+        <div class="brand-name">ZERO<span>-</span>SUM</div>
+        <div class="brand-sub">PORTO ÉREBO · SIMULAÇÃO VIVA</div>
+      </div>
+      <div id="clockbox" class="glass">
+        <span id="clock">12:00</span>
+        <span id="dayinfo">DIA 1</span>
+      </div>
+    </div>
+
+    <div id="player-card" class="glass">
+      <div class="pc-row"><span class="pc-label">DISTRITO</span><span id="hud-district">—</span></div>
+      <div class="pc-row"><span class="pc-label">DINHEIRO</span><strong id="hud-money">$0</strong></div>
+      <div class="pc-row pc-health">
+        <span class="pc-label">SAÚDE</span>
+        <div class="bar"><div id="hud-health" class="bar-fill"></div></div>
+      </div>
+      <div class="pc-row"><span class="pc-label">PROCURADO</span><span id="hud-wanted" class="stars"></span></div>
+      <div id="hud-status" class="pc-status"></div>
+    </div>
+
+    <div id="contract" class="glass hidden"></div>
+
+    <div id="right-col">
+      <div id="minimap-wrap" class="glass">
+        <canvas id="minimap" width="380" height="380"></canvas>
+        <div class="minimap-label">PORTO ÉREBO</div>
+      </div>
+      <div id="city-panel" class="glass">
+        <div class="panel-head">
+          <span>CIDADE AO VIVO</span>
+          <span id="live-dot" class="live"><i></i>AO VIVO</span>
+        </div>
+        <div id="panel-body"></div>
+      </div>
+    </div>
+
+    <div id="prompt" class="hidden"></div>
+    <div id="ticker" class="glass"></div>
+    <div id="toasts"></div>
+    <div id="help">WASD / setas ou clique para mover · <b>E</b> ação principal · <b>Q</b> ação secundária</div>
+  </div>
+
+  <div id="intro">
+    <div class="intro-backdrop"></div>
+    <div class="intro-card">
+      <div class="intro-kicker">MUNDO ABERTO · SIMULAÇÃO PERSISTENTE · SEM RESET</div>
+      <h1>ZERO<span>-</span>SUM</h1>
+      <div class="intro-sub">PORTO ÉREBO</div>
+      <p class="intro-text">
+        A cidade não espera por você. Economia, política, crime e infraestrutura evoluem juntas, tick a tick.
+        Trabalhe, aceite contratos, cometa crimes, suborne autoridades — e veja cada escolha mudar as ruas.
+        Apague as luzes, derrube a aprovação, mude o governo. Nada volta atrás.
+      </p>
+      <div class="intro-grid">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ou <b>clique</b><span>Mover pela cidade</span></div>
+        <div><kbd>E</kbd><span>Ação principal do local</span></div>
+        <div><kbd>Q</kbd><span>Ação secundária (contratos)</span></div>
+        <div><b>HUD</b><span>Os 4 pilares ao vivo</span></div>
+      </div>
+      <button id="enter" disabled>ENTRAR NA CIDADE</button>
+      <div class="intro-loading" id="loading">Conectando ao servidor de jogo…</div>
+    </div>
+  </div>
+
+  <script type="module" src="/game.js"></script>
+</body>
+</html>
